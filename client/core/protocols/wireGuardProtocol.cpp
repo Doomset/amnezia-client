@@ -47,6 +47,11 @@ WireguardProtocol::WireguardProtocol(const QJsonObject &configuration, QObject *
             [this]() { setLastError(ErrorCode::AmneziaServiceConnectionFailed); });
     connect(m_impl.get(), &ControllerImpl::connectionTimedOut, this,
             [this]() { setLastError(ErrorCode::VpnConnectionTimeout); });
+    connect(m_impl.get(), &ControllerImpl::reconnecting, this, [this]() {
+        if (m_connectionState == Vpn::ConnectionState::Connected) {
+            setConnectionState(Vpn::ConnectionState::Reconnecting);
+        }
+    });
     m_impl->initialize(nullptr, nullptr);
 }
 
