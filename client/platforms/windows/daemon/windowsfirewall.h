@@ -38,12 +38,13 @@ class WindowsFirewall final : public QObject {
   static WindowsFirewall* create(QObject* parent);
   ~WindowsFirewall() override;
 
+  bool prepareTunnelCrashBlock(const InterfaceConfig& config);
   bool enableInterface(int vpnAdapterIndex);
   bool enableLanBypass(const QList<IPAddress>& ranges);
   bool enablePeerTraffic(const InterfaceConfig& config);
   bool disablePeerTraffic(const QString& pubkey);
   bool disableKillSwitch();
-  bool allowAllTraffic();
+  bool allowAllTraffic(bool preserveCrashBlock = false);
   bool allowTrafficRange(const QStringList& ranges);
 
  private:

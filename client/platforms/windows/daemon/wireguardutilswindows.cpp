@@ -119,6 +119,10 @@ bool WireguardUtilsWindows::addInterface(const InterfaceConfig& config) {
     configString.truncate(peerStart);
   }
 
+  if (!m_firewall->prepareTunnelCrashBlock(config)) {
+    return false;
+  }
+
   if (!m_tunnel.start(configString)) {
     logger.error() << "Failed to activate the tunnel service";
     return false;
@@ -139,7 +143,9 @@ bool WireguardUtilsWindows::addInterface(const InterfaceConfig& config) {
     // Enable the windows firewall
     NET_IFINDEX ifindex;
     ConvertInterfaceLuidToIndex(&luid, &ifindex);
-    m_firewall->allowAllTraffic();
+    if (!m_firewall->allowAllTraffic(true)) {
+      return false;
+    }
     if (!m_firewall->enableInterface(ifindex)) {
       logger.error() << "Failed to enable the killswitch for the interface";
       return false;

@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "windowsfirewall.h"
+#include "tunnelcrashblock.h"
 
 #include <comdef.h>
 #include <fwpmu.h>
@@ -286,6 +287,18 @@ bool WindowsFirewall::allowTrafficRange(const QStringList& ranges) {
 }
 
 
+bool WindowsFirewall::prepareTunnelCrashBlock(const InterfaceConfig& config) {
+  const bool singleHop = config.m_hopType == InterfaceConfig::SingleHop;
+  const bool enabled = singleHop && config.m_killSwitchEnabled;
+  const bool ipv4 = enabled && config.m_allowedIPAddressRanges.contains(IPAddress("0.0.0.0/0"));
+  const bool ipv6 = enabled && config.m_allowedIPAddressRanges.contains(IPAddress("::/0"));
+  const auto status = amnezia::setTunnelCrashBlock(ST_FW_WINFW_BASELINE_SUBLAYER_KEY, ipv4, ipv6);
+  if (status != ERROR_SUCCESS) {
+    logger.error() << "Cannot configure tunnel crash protection:" << status;
+  }
+  return status == ERROR_SUCCESS;
+}
+
 bool WindowsFirewall::enablePeerTraffic(const InterfaceConfig& config) {
   // Start the firewall transaction
   auto result = FwpmTransactionBegin(m_sessionHandle, NULL);
@@ -401,7 +414,7 @@ bool WindowsFirewall::disableKillSwitch() {
   return KillSwitch::instance()->disableKillSwitch();
 }
 
-bool WindowsFirewall::allowAllTraffic() {
+bool WindowsFirewall::allowAllTraffic(bool preserveCrashBlock) {
     auto result = FwpmTransactionBegin(m_sessionHandle, NULL);
     auto cleanup = qScopeGuard([&] {
         if (result != ERROR_SUCCESS) {
@@ -431,6 +444,13 @@ bool WindowsFirewall::allowAllTraffic() {
     }
     m_peerRules.clear();
     m_activeRules.clear();
+    if (!preserveCrashBlock) {
+      const auto status = amnezia::setTunnelCrashBlock(ST_FW_WINFW_BASELINE_SUBLAYER_KEY, false, false);
+      if (status != ERROR_SUCCESS) {
+        logger.error() << "Cannot remove tunnel crash protection:" << status;
+        return false;
+      }
+    }
     logger.debug() << "Firewall Disabled!";
     return true;
 }
