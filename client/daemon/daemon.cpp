@@ -539,10 +539,7 @@ bool Daemon::deactivate(bool emitSignals) {
   }
 
   // Cleanup routing for excluded addresses.
-  for (auto iterator = m_excludedAddrSet.constBegin();
-       iterator != m_excludedAddrSet.constEnd(); ++iterator) {
-    wgutils()->deleteExclusionRoute(iterator.key());
-  }
+  wgutils()->deleteExclusionRoutes(m_excludedAddrSet.keys());
   m_excludedAddrSet.clear();
 
   m_connections.clear();

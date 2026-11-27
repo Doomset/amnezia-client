@@ -355,6 +355,11 @@ bool WireguardUtilsWindows::deleteExclusionRoute(const IPAddress& prefix) {
   return m_routeMonitor->deleteExclusionRoute(prefix);
 }
 
+bool WireguardUtilsWindows::deleteExclusionRoutes(const QList<IPAddress>& prefixes)
+{
+    return m_routeMonitor && m_routeMonitor->deleteExclusionRoutes(prefixes);
+}
+
 bool WireguardUtilsWindows::excludeLocalNetworks(
     const QList<IPAddress>& addresses) {
   // If the interface isn't up then something went horribly wrong.

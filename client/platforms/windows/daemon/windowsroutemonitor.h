@@ -11,6 +11,7 @@
 #include <winsock2.h>
 #include <ws2ipdef.h>
 
+#include <QAtomicInt>
 #include <QHash>
 #include <QList>
 #include <QMap>
@@ -35,6 +36,7 @@ class WindowsRouteMonitor final : public QObject {
   bool addExclusionRoutes(const QList<IPAddress>& prefixes);
 
   bool deleteExclusionRoute(const IPAddress& prefix);
+  bool deleteExclusionRoutes(const QList<IPAddress>& prefixes);
   void flushExclusionRoutes() { return flushRouteTable(m_exclusionRoutes); };
 
   quint64 getLuid() const { return m_luid; }
@@ -51,6 +53,7 @@ class WindowsRouteMonitor final : public QObject {
   static QHostAddress prefixToAddress(const IP_ADDRESS_PREFIX* dest);
 
   void flushRouteTable(QHash<IPAddress, MIB_IPFORWARD_ROW2*>& table);
+  void setRouteChangeNotificationsEnabled(bool enabled);
   bool updateExclusionRoute(MIB_IPFORWARD_ROW2* data, void* table);
 
   bool updateInterfaceMetrics(int family);
@@ -70,6 +73,7 @@ class WindowsRouteMonitor final : public QObject {
   const quint64 m_luid = 0;
   HANDLE m_routeHandle = INVALID_HANDLE_VALUE;
   QTimer m_routeChangedDebounce;
+  QAtomicInt m_routeChangePending = 0;
 };
 
 #endif /* WINDOWSROUTEMONITOR_H */

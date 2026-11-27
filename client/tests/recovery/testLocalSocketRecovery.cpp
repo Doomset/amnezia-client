@@ -195,6 +195,39 @@ private slots:
         QCOMPARE(m_peer->bytesAvailable(), 0);
     }
 
+    void killSwitchTimeoutPreservesTunnelUntilManualDisconnect()
+    {
+        auto protectedConfig = config();
+        protectedConfig.insert("killSwitchOption", true);
+        QSignalSpy timedOut(m_controller.data(), &ControllerImpl::connectionTimedOut);
+        QSignalSpy connected(m_controller.data(), &ControllerImpl::connected);
+        m_controller->activate(protectedConfig);
+        ready();
+        QTRY_COMPARE_WITH_TIMEOUT(timedOut.count(), 1, 1500);
+        QTest::qWait(20);
+        QCOMPARE(m_peer->bytesAvailable(), 0);
+        send({{"type", "connected"}, {"pubkey", "recovered-peer"}});
+        QTRY_COMPARE(connected.count(), 1);
+        expectCommand("status");
+        m_controller->deactivate();
+        expectCommand("deactivate");
+    }
+
+    void killSwitchBackendFailurePreservesTunnel()
+    {
+        auto protectedConfig = config();
+        protectedConfig.insert("killSwitchOption", true);
+        QSignalSpy failed(m_controller.data(), &ControllerImpl::backendFailure);
+        m_controller->activate(protectedConfig);
+        ready();
+        send({{"type", "backendFailure"}, {"errorCode", 1}});
+        QTRY_COMPARE(failed.count(), 1);
+        QTest::qWait(550);
+        QCOMPARE(m_peer->bytesAvailable(), 0);
+        m_controller->deactivate();
+        expectCommand("deactivate");
+    }
+
     void backendFailureEndsAttempt_data()
     {
         QTest::addColumn<QJsonObject>("failure");

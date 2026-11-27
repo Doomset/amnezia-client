@@ -41,8 +41,7 @@ static void routeChangeCallback(PVOID context, PMIB_IPFORWARD_ROW2 row,
   }
 
   // Invoke the route changed signal to do the real work in Qt.
-  QMetaObject::invokeMethod(monitor, "scheduleRouteChanged",
-                            Qt::QueuedConnection);
+  monitor->scheduleRouteChanged();
 }
 
 // Perform prefix matching comparison on IP addresses in host order.
@@ -74,20 +73,12 @@ WindowsRouteMonitor::WindowsRouteMonitor(quint64 luid, QObject* parent)
   connect(&m_routeChangedDebounce, &QTimer::timeout, this,
           &WindowsRouteMonitor::routeChanged);
 
-  DWORD result =
-      NotifyRouteChange2(AF_INET, routeChangeCallback, this, FALSE,
-                         &m_routeHandle);
-  if (result != NO_ERROR) {
-    logger.error() << "Failed to subscribe to route changes:" << result;
-    m_routeHandle = INVALID_HANDLE_VALUE;
-  }
+  setRouteChangeNotificationsEnabled(true);
 }
 
 WindowsRouteMonitor::~WindowsRouteMonitor() {
   MZ_COUNT_DTOR(WindowsRouteMonitor);
-  if (m_routeHandle != INVALID_HANDLE_VALUE) {
-    CancelMibChangeNotify2(m_routeHandle);
-  }
+  setRouteChangeNotificationsEnabled(false);
 
   flushRouteTable(m_exclusionRoutes);
   flushRouteTable(m_clonedRoutes);
@@ -501,6 +492,12 @@ bool WindowsRouteMonitor::addExclusionRoutes(
     return true;
   }
 
+  setRouteChangeNotificationsEnabled(false);
+  auto notificationsGuard = qScopeGuard([this] {
+    setRouteChangeNotificationsEnabled(true);
+    scheduleRouteChanged();
+  });
+
   for (const PendingRoute& route : pendingIpv4) {
     m_exclusionRoutes.insert(route.first, route.second);
   }
@@ -578,29 +575,41 @@ bool WindowsRouteMonitor::addExclusionRoutes(
 }
 
 bool WindowsRouteMonitor::deleteExclusionRoute(const IPAddress& prefix) {
-  logger.debug() << "Deleting exclusion route for"
-                 << prefix.address().toString();
+  return deleteExclusionRoutes({prefix});
+}
 
-  MIB_IPFORWARD_ROW2* data = m_exclusionRoutes.take(prefix);
-  if (data == nullptr) {
+bool WindowsRouteMonitor::deleteExclusionRoutes(const QList<IPAddress>& prefixes) {
+  if (prefixes.isEmpty()) {
     return true;
   }
-
-  if (data->InterfaceLuid.Value != 0) {
-    DWORD result = DeleteIpForwardEntry2(data);
-    if ((result != ERROR_NOT_FOUND) && (result != NO_ERROR)) {
-      logger.error() << "Failed to delete route to" << prefix.toString()
-                     << "result:" << result;
-      m_exclusionRoutes.insert(prefix, data);
-      return false;
+  setRouteChangeNotificationsEnabled(false);
+  auto notificationsGuard = qScopeGuard([this] {
+    setRouteChangeNotificationsEnabled(true);
+    scheduleRouteChanged();
+  });
+  bool success = true;
+  bool changed = false;
+  for (const IPAddress& prefix : prefixes) {
+    MIB_IPFORWARD_ROW2* data = m_exclusionRoutes.take(prefix);
+    if (data == nullptr) {
+      continue;
     }
+    if (data->InterfaceLuid.Value != 0) {
+      DWORD result = DeleteIpForwardEntry2(data);
+      if (result != ERROR_NOT_FOUND && result != NO_ERROR) {
+        logger.error() << "Failed to delete exclusion route:" << result;
+        m_exclusionRoutes.insert(prefix, data);
+        success = false;
+        continue;
+      }
+    }
+    delete data;
+    changed = true;
   }
-
-  // Captured routes might have changed.
-  updateCapturedRoutes(data->DestinationPrefix.Prefix.si_family);
-
-  delete data;
-  return true;
+  if (changed) {
+    updateCapturedRoutes(AF_UNSPEC);
+  }
+  return success;
 }
 
 void WindowsRouteMonitor::flushRouteTable(
@@ -629,14 +638,37 @@ void WindowsRouteMonitor::setDetaultRouteCapture(bool enable) {
   }
 }
 
+void WindowsRouteMonitor::setRouteChangeNotificationsEnabled(bool enabled) {
+  if (!enabled) {
+    if (m_routeHandle != INVALID_HANDLE_VALUE) {
+      CancelMibChangeNotify2(m_routeHandle);
+      m_routeHandle = INVALID_HANDLE_VALUE;
+    }
+    return;
+  }
+  if (m_routeHandle != INVALID_HANDLE_VALUE) {
+    return;
+  }
+  DWORD result = NotifyRouteChange2(AF_INET, routeChangeCallback, this, FALSE, &m_routeHandle);
+  if (result != NO_ERROR) {
+    m_routeHandle = INVALID_HANDLE_VALUE;
+    logger.error() << "Failed to subscribe to route changes:" << result;
+  }
+}
+
 void WindowsRouteMonitor::scheduleRouteChanged() {
-  if (!m_routeChangedDebounce.isActive()) {
-    m_routeChangedDebounce.start();
+  if (m_routeChangePending.testAndSetOrdered(0, 1)) {
+    QMetaObject::invokeMethod(this, [this] { m_routeChangedDebounce.start(); }, Qt::QueuedConnection);
   }
 }
 
 void WindowsRouteMonitor::routeChanged() {
   logger.debug() << "Routes changed";
+  setRouteChangeNotificationsEnabled(false);
+  auto notificationsGuard = qScopeGuard([this] {
+    m_routeChangePending.storeRelease(0);
+    setRouteChangeNotificationsEnabled(true);
+  });
 
   PMIB_IPFORWARD_TABLE2 table = nullptr;
   DWORD result = GetIpForwardTable2(AF_UNSPEC, &table);

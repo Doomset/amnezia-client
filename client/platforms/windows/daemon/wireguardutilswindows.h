@@ -51,6 +51,7 @@ class WireguardUtilsWindows final : public WireguardUtils {
   bool addExclusionRoutes(const QList<IPAddress>& prefixes) override;
 
   bool deleteExclusionRoute(const IPAddress& prefix) override;
+  bool deleteExclusionRoutes(const QList<IPAddress>& prefixes) override;
 
   bool WireguardUtilsWindows::excludeLocalNetworks(const QList<IPAddress>& addresses) override;
 

@@ -63,7 +63,7 @@ LocalSocketController::LocalSocketController(const QString& serverName,
   m_connectionTimer.setInterval(connectionTimeoutMsec);
   connect(&m_connectionTimer, &QTimer::timeout, this, [this] {
     logger.error() << "Timed out waiting for the VPN connection";
-    deactivate();
+    finishFailedAttempt();
     emit connectionTimedOut();
   });
 }
@@ -109,6 +109,16 @@ void LocalSocketController::disconnectInternal() {
   emit disconnected();
 }
 
+void LocalSocketController::finishFailedAttempt()
+{
+    m_connectionTimer.stop();
+    if (m_keepKillSwitchOnFailure && m_activationRequested && m_pendingActivation.isEmpty()
+        && !m_deactivating && m_daemonState == eReady) {
+        return;
+    }
+    deactivate();
+}
+
 void LocalSocketController::initialize(const Device* device, const Keys* keys) {
   logger.debug() << "Initializing";
 
@@ -148,6 +158,7 @@ void LocalSocketController::daemonConnected() {
 }
 
 void LocalSocketController::activate(const QJsonObject &rawConfig) {
+  m_keepKillSwitchOnFailure = rawConfig.value(amnezia::configKey::killSwitchOption).toBool();
   if (!m_activationRequested) {
     m_connectionTimer.start();
   }
@@ -557,7 +568,7 @@ void LocalSocketController::parseCommand(const QByteArray& command) {
     // Every failure, including malformed/unknown codes, must end the attempt.
     // Logging alone leaves the UI waiting for a handshake that cannot arrive.
     if (m_activationRequested) {
-      deactivate();
+      finishFailedAttempt();
       emit backendFailure();
     }
     if (!obj.contains("errorCode")) {

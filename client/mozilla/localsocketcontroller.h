@@ -41,6 +41,7 @@ class LocalSocketController final : public ControllerImpl {
  private:
   void initializeInternal();
   void disconnectInternal();
+  void finishFailedAttempt();
 
   void daemonConnected();
   void errorOccurred(QLocalSocket::LocalSocketError socketError);
@@ -64,6 +65,7 @@ class LocalSocketController final : public ControllerImpl {
   QJsonObject m_pendingActivation;
   bool m_activationRequested = false;
   bool m_deactivating = false;
+  bool m_keepKillSwitchOnFailure = false;
 
   QString m_deviceIpv4;
   std::function<void(const QString&)> m_logCallback = nullptr;
